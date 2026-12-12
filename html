@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kairos — возможности для студентов</title>
+<meta name="theme-color" content="#0a0c14">
+<link rel="icon" href="favicon.ico" sizes="48x48">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<link rel="manifest" href="site.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@400;600;800&family=Manrope:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- Анимированный фон: песчинки (запасной 2D) + 3D-знак -->
+<canvas id="sand" aria-hidden="true"></canvas>
+<div class="float-ui" aria-hidden="true">
+  <div class="fcard fc-chat" data-depth="1.1"><div class="in">
+    <div class="fc-h"><span class="fc-ava">Z</span><b>Кофейня Zerno</b><i>сейчас</i></div>
+    <p class="bub">Привет! Сможете выйти в субботу?</p>
+    <p class="bub me">Да, с 10:00 <svg class="ico" viewBox="0 0 24 24"><path d="M2 13l4 4 8-9M10 15l2 2 9-10"/></svg></p>
+  </div></div>
+  <div class="fcard fc-crm" data-depth="0.7"><div class="in">
+    <div class="fc-h"><b>Почта откликов</b><i>отклики</i></div>
+    <div class="fr"><span>Ожидают</span><em style="--w:78%"></em><b>5</b></div>
+    <div class="fr"><span>Приняты</span><em style="--w:46%"></em><b>3</b></div>
+    <div class="fr"><span>Отклонены</span><em style="--w:22%"></em><b>1</b></div>
+  </div></div>
+  <div class="fcard fc-note" data-depth="1.4"><div class="in">
+    <svg class="ico" viewBox="0 0 24 24"><path d="M6 17V11a6 6 0 0112 0v6l1.5 2h-15zM10 21h4"/></svg>
+    <div><b>Новая вакансия</b><small>Помощник SMM-менеджера · 15000 сом/мес</small></div>
+  </div></div>
+  <div class="fcard fc-auto" data-depth="0.9"><div class="in">
+    <div class="fc-h"><b>Модерация</b><i>1–3 дня</i></div>
+    <div class="meter"><em style="--w:70%"></em></div>
+    <small>Вакансия проверяется перед публикацией</small>
+  </div></div>
+</div>
+<canvas id="gl" aria-hidden="true"></canvas>
+<div class="glow g1" aria-hidden="true"></div>
+<div class="glow g2" aria-hidden="true"></div>
+
+<a class="skip-link" href="#main">Перейти к содержимому</a>
+<header class="bar">
+  <a class="logo" href="#" data-go="home" aria-label="Kairos — на главную">
+    <img class="logo-dark" src="logo.png" alt="">
+    <img class="logo-light" src="logo-light.png" alt="">
+    <img class="logo-text" src="kairos-text.png" alt="Kairos" width="900" height="134">
+  </a>
+  <nav id="nav" aria-label="Основная навигация">
+    <button class="link" data-go="home">Главная</button>
+    <button class="link" data-go="about">О нас</button>
+    <button class="link" data-go="portfolio">Портфолио</button>
+    <button class="link" data-go="rules">Правила</button>
+    <button class="link" data-go="jobs">Вакансии</button>
+    <button class="link" data-go="deadline">Дедлайны</button>
+    <button class="link" data-go="faq">Вопросы и ответы</button>
+    <button class="link" data-go="support">Техподдержка</button>
+    <button class="link" data-go="publish">Добавить вакансию</button>
+  </nav>
+  <div class="right">
+    <button id="profileButton" class="profile-button" type="button" data-go="profile" aria-label="Личный кабинет" title="Личный кабинет" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0"/></svg>
+    </button>
+    <div class="settings">
+      <button id="settings" class="settings-trigger" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="settingsMenu" aria-label="Настройки">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
+      </button>
+      <div id="settingsMenu" class="settings-menu" role="menu" hidden>
+        <div class="settings-head">
+          <span class="settings-head-icon" aria-hidden="true">✦</span>
+          <div><p class="settings-title">Настройки</p><small>Тема и язык</small></div>
+        </div>
+        <button id="settingsTheme" class="settings-row" type="button" role="menuitem">
+          <span class="settings-row-icon" aria-hidden="true">◐</span><span><b>Тема</b><small id="settingsThemeValue">Тёмная</small></span><i aria-hidden="true">›</i>
+        </button>
+        <div class="settings-language" role="group" aria-label="Язык">
+          <button id="settingsLangRu" type="button" role="menuitem" data-lang="ru">RU</button>
+          <button id="settingsLangEn" type="button" role="menuitem" data-lang="en">EN</button>
+        </div>
+        <div id="settingsAccount" class="settings-account"></div>
+      </div>
+    </div>
+    <button id="burger" class="burger" type="button" aria-expanded="false" aria-controls="nav" aria-label="Меню"><span></span></button>
+  </div>
+</header>
+
+<main id="main">
+  <section id="home" class="view">
+    <div class="hero">
+      <div class="hero-text hero-copy">
+        <p class="kicker eyebrow"><span class="dot"></span>Kairos — Catch the moment</p>
+        <h1 tabindex="-1">Найди <em>работу,</em> которая подходит твоей жизни</h1>
+        <p class="lead">Проверенные предложения, гибкий график и первые шаги в профессии.</p>
+        <div class="hero-actions"><button class="btn solid" data-go="jobs">Найти вакансию</button><button class="btn ghost" data-go="portfolio">Посмотреть исполнителей</button></div>
+        <div id="stats" class="stats"></div>
+      </div>
+      <div class="glass-wrap" aria-hidden="true">
+        <div class="ring r1"></div>
+        <div class="ring r2"></div>
+        <img class="hourglass" src="sandwatch.png" alt="" width="446" height="593">
+      </div>
+    </div>
+    <div class="marquee" aria-hidden="true"><div id="marq" class="track"></div></div>
+    <div class="home-layout">
+      <section class="workspace-panel home-categories">
+        <h2>Направления</h2>
+        <p class="mut">Выберите сферу, чтобы увидеть подходящие предложения.</p>
+        <div id="homeCats" class="chips"></div>
+      </section>
+      <section class="workspace-panel home-results">
+        <div class="row"><div><p class="eyebrow">АКТУАЛЬНОЕ</p><h2>Новые вакансии</h2></div><button class="btn ghost" data-go="jobs">Все вакансии</button></div>
+        <form class="search" data-form="search">
+          <input name="q" placeholder="Профессия или задача" aria-label="Профессия или задача">
+          <div class="category-select" id="homeCategorySelect">
+            <input type="hidden" name="cat" value="">
+            <button type="button" class="category-trigger" role="combobox" aria-label="Выбрать категорию" aria-haspopup="listbox" aria-expanded="false" aria-controls="homeCategoryMenu" aria-autocomplete="none">
+              <span class="category-trigger-text">Все категории</span>
+              <svg class="category-chevron" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 5.75 8 10.25l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <div class="category-menu" id="homeCategoryMenu" role="listbox" aria-label="Категории вакансий" hidden></div>
+          </div>
+          <button class="btn solid">Найти вакансии</button>
+        </form>
+        <div id="homeJobs" class="list" aria-live="polite"></div>
+      </section>
+    </div>
+    <section class="quick-guide" aria-labelledby="guide-title">
+      <div><p class="eyebrow">КАК ЭТО РАБОТАЕТ</p><h2 id="guide-title">От поиска до отклика — за три шага</h2></div>
+      <ol>
+        <li><span>1</span><div><b>Выберите направление</b><p>Сузьте поиск до того, что вам интересно.</p></div></li>
+        <li><span>2</span><div><b>Изучите условия</b><p>Сразу увидите оплату, график и описание.</p></div></li>
+        <li><span>3</span><div><b>Откликнитесь</b><p>Войдите в аккаунт и отправьте отклик.</p></div></li>
+      </ol>
+    </section>
+  </section>
+
+  <section id="about" class="view" hidden>
+    <div class="view-head"><p class="eyebrow">О ПЛАТФОРМЕ</p><h1>О нас</h1><p class="mut">Помогаем студентам находить первые возможности, а компаниям — молодых специалистов.</p></div>
+    <div class="about-grid">
+      <section class="workspace-panel about-card accent-green"><p class="eyebrow">НАША ЦЕЛЬ</p><h2>Работа, которая растёт вместе с тобой</h2><p>Собираем подработки, стажировки и проектные задачи в одном понятном месте.</p></section>
+      <section class="workspace-panel about-card"><p class="eyebrow">НАШ ПОДХОД</p><h2>Понятно обеим сторонам</h2><p>Условия и оплата видны до отклика, а задачи описаны без лишних формальностей.</p></section>
+      <section class="workspace-panel about-card"><p class="eyebrow">ДЛЯ СТУДЕНТОВ</p><h2>Первый опыт без лишних барьеров</h2><p>Находите гибкие задачи, откликайтесь и собирайте портфолио с реальными проектами.</p></section>
+      <section class="workspace-panel about-card"><p class="eyebrow">ДЛЯ РАБОТОДАТЕЛЕЙ</p><h2>Молодые специалисты рядом</h2><p>Публикуйте понятные вакансии и находите мотивированных студентов для конкретных задач.</p></section>
+      <section class="workspace-panel about-card"><p class="eyebrow">ПРОЗРАЧНОСТЬ</p><h2>Условия до начала работы</h2><p>Оплата, график и описание доступны заранее, чтобы обе стороны принимали решение осознанно.</p></section>
+      <section class="workspace-panel about-card"><p class="eyebrow">РАЗВИТИЕ</p><h2>Опыт, который становится карьерой</h2><p>Небольшие проекты помогают проверить навыки, получить отзыв и перейти к более серьёзной работе.</p></section>
+    </div>
+    <section class="about-socials" aria-label="Социальные сети Kairos">
+      <p class="eyebrow">МЫ НА СВЯЗИ</p>
+      <div class="social-links">
+        <a class="social-link" href="https://t.me/bpshkak" target="_blank" rel="noopener noreferrer" aria-label="Telegram">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.7 4.2 18.8 20c-.2 1-.8 1.2-1.6.8l-4.4-3.2-2.1 2c-.2.2-.4.4-.8.4l.3-4.5 8.2-7.4c.4-.3-.1-.5-.6-.2L6.1 14.5l-4.4-1.4c-1-.3-1-1 .2-1.5L20.3 3c.8-.3 1.5.2 1.4 1.2Z"/></svg>
+          <span>Telegram</span>
+        </a>
+        <a class="social-link" href="https://www.instagram.com/kairos.gigs?dmpr=MTk5ajJncjh3M3k1MQ==" target="_blank" rel="noopener noreferrer" aria-label="Instagram">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1"/></svg>
+          <span>Instagram</span>
+        </a>
+        <a class="social-link" href="https://wa.me/996706199928" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.7a8.5 8.5 0 0 1-12.6 7.5L3 20.5l1.3-4.7a8.5 8.5 0 1 1 16.2-4.1Z"/><path d="M8.2 7.6c.2-.4.4-.4.7-.4h.5c.2 0 .4 0 .5.4l.8 1.8c.1.3.1.5-.1.7l-.6.7c-.2.2-.1.4 0 .6.5.8 1.2 1.5 2.1 2 .3.2.5.2.7 0l.8-1c.2-.2.4-.3.7-.2l1.8.8c.3.1.5.3.5.5 0 .3-.2 1.5-1.2 2-.8.4-1.8.5-3.1 0-1.4-.5-3-1.6-4.1-3-.9-1.1-1.5-2.4-1.6-3.4-.1-.8.2-1.4.6-1.8Z"/></svg>
+          <span>WhatsApp</span>
+        </a>
+      </div>
+    </section>
+  </section>
+
+  <section id="jobs" class="view" hidden>
+    <div class="view-head"><p class="eyebrow">ДЛЯ СТУДЕНТОВ</p><h1>Вакансии</h1><p class="mut">Подработка и задачи с понятными условиями.</p></div>
+    <div class="search">
+      <input id="jobQ" placeholder="Поиск по названию или описанию">
+      <div class="category-select sort-select" id="jobSortSelect">
+        <input type="hidden" id="jobSort" value="new">
+        <button type="button" class="category-trigger" role="combobox" aria-label="Порядок сортировки" aria-haspopup="listbox" aria-expanded="false" aria-controls="jobSortMenu" aria-autocomplete="none">
+          <span class="category-trigger-text">Сначала новые</span>
+          <svg class="category-chevron" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 5.75 8 10.25l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="category-menu" id="jobSortMenu" role="listbox" aria-label="Порядок сортировки" hidden></div>
+      </div>
+    </div>
+    <div id="jobCats" class="chips"></div>
+    <div id="jobList" class="list" aria-live="polite"></div>
+  </section>
+
+  <section id="portfolio" class="view" hidden>
+    <div class="view-head"><p class="eyebrow">ЛЮДИ И ИХ РАБОТЫ</p><h1>Портфолио</h1><p class="mut">Знакомьтесь со студентами, их навыками и выполненными проектами.</p></div>
+    <div class="search">
+      <input id="talQ" placeholder="Имя или навык">
+      <div class="category-select sort-select" id="talSortSelect">
+        <input type="hidden" id="talSort" value="rate">
+        <button type="button" class="category-trigger" role="combobox" aria-label="Порядок сортировки портфолио" aria-haspopup="listbox" aria-expanded="false" aria-controls="talSortMenu" aria-autocomplete="none">
+          <span class="category-trigger-text">По рейтингу</span>
+          <svg class="category-chevron" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 5.75 8 10.25l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="category-menu" id="talSortMenu" role="listbox" aria-label="Порядок сортировки портфолио" hidden></div>
+      </div>
+    </div>
+    <div id="talCats" class="chips"></div>
+    <div id="talList" class="grid" aria-live="polite"></div>
+    <section class="portfolio-guide" aria-labelledby="portfolio-guide-title">
+      <div class="portfolio-guide-head"><p class="eyebrow">КАК ЧИТАТЬ ПОРТФОЛИО</p><h2 id="portfolio-guide-title">Что такое портфолио студента</h2><p>Портфолио показывает реальные проекты, навыки и отзывы. Здесь можно только искать и просматривать студентов — редактировать данные может администратор.</p></div>
+      <div class="portfolio-guide-grid">
+        <section class="workspace-panel portfolio-guide-card"><h3>Проекты</h3><p>Каждая карточка описывает выполненную работу: название, задачу и полученный результат.</p></section>
+        <section class="workspace-panel portfolio-guide-card"><h3>Навыки</h3><p>Цветные метки помогают быстро понять, какие инструменты использовал студент.</p></section>
+        <section class="workspace-panel portfolio-guide-card"><h3>Отзывы</h3><p>Оценки оставляют работодатели, которые уже получили отклик от этого студента.</p></section>
+      </div>
+    </section>
+  </section>
+
+  <section id="publish" class="view" hidden>
+    <div class="view-head"><p class="eyebrow">ДЛЯ КОМПАНИЙ И ЗАКАЗЧИКОВ</p><h1>Добавить вакансию</h1><p class="mut">Опишите задачу, укажите график и оплату. Студенты смогут откликнуться напрямую.</p></div>
+    <div class="content-grid publish-grid">
+      <section class="workspace-panel accent-blue"><p class="eyebrow">ПУБЛИКАЦИЯ</p><h2>Найдите подходящего исполнителя</h2><p>Добавьте название, категорию, оплату и короткое описание. Вакансия появится в общей ленте и будет доступна для поиска.</p><button class="btn solid" data-act="addjob">Создать вакансию</button></section>
+      <section class="workspace-panel"><p class="eyebrow">ПЕРЕД ПУБЛИКАЦИЕЙ</p><h2>Что подготовить</h2><ul class="clean-list"><li>Чёткий список задач и требований</li><li>График, формат и место работы</li><li>Размер оплаты и сроки</li><li>Контактное лицо или аккаунт работодателя</li></ul></section>
+    </div>
+  </section>
+
+  <section id="rules" class="view" hidden>
+    <div class="view-head"><p class="eyebrow">ПОНЯТНО И БЕЗОПАСНО</p><h1>Правила</h1><p class="mut">Общие принципы для комфортной работы на платформе.</p></div>
+    <div class="rules-grid">
+      <section class="workspace-panel"><p class="eyebrow">ДЛЯ СТУДЕНТОВ</p><h2>Откликайтесь честно и вовремя</h2><ul class="clean-list"><li>Указывайте достоверные данные и реальное портфолио.</li><li>Проверяйте оплату, график и срок до отклика.</li><li>Согласовывайте изменения объёма до начала работы.</li><li>Сообщайте о задержке до установленного дедлайна.</li></ul></section>
+      <section class="workspace-panel"><p class="eyebrow">ДЛЯ РАБОТОДАТЕЛЕЙ</p><h2>Публикуйте понятные вакансии</h2><ul class="clean-list"><li>Опишите задачу, результат, срок и формат работы.</li><li>Укажите оплату или понятный порядок её согласования.</li><li>Не запрашивайте пароли, коды и лишние документы.</li><li>Не требуйте бесплатных тестовых задач без согласования.</li></ul></section>
+      <section class="workspace-panel"><p class="eyebrow">ОБЩЕНИЕ И ОТЗЫВЫ</p><h2>Будьте уважительны и конкретны</h2><ul class="clean-list"><li>Отвечайте в чате по существу и без давления.</li><li>Фиксируйте договорённости в переписке.</li><li>Оставляйте отзыв только после реального сотрудничества.</li><li>Не публикуйте персональные данные и оскорбления.</li></ul></section>
+      <section class="workspace-panel"><p class="eyebrow">БЕЗОПАСНОСТЬ</p><h2>Защищайте аккаунт и данные</h2><ul class="clean-list"><li>Не передавайте пароль или код подтверждения.</li><li>Проверяйте реквизиты перед переводом оплаты.</li><li>Не переходите по подозрительным ссылкам.</li><li>Сообщайте о мошенничестве через техподдержку.</li></ul></section>
+    </div>
+  </section>
+
+  <section id="deadline" class="view" hidden>
+    <div class="view-head"><p class="eyebrow">ВАЖНЫЕ ДАТЫ</p><h1>Дедлайны</h1><p class="mut">Проверяйте сроки до отклика, начала работы и сдачи проекта.</p></div>
+    <div class="utility-grid">
+      <section class="workspace-panel utility-card"><p class="eyebrow">01 · ОТКЛИК</p><h2>До закрытия вакансии</h2><ul class="clean-list"><li>Отклик отправьте до указанной даты.</li><li>После закрытия новые отклики не принимаются.</li><li>Не откликайтесь без проверки условий.</li></ul></section>
+      <section class="workspace-panel utility-card"><p class="eyebrow">02 · СОГЛАСОВАНИЕ</p><h2>До начала работы</h2><ul class="clean-list"><li>Подтвердите график и формат связи.</li><li>Зафиксируйте оплату и объём задачи.</li><li>Согласуйте, кто принимает результат.</li></ul></section>
+      <section class="workspace-panel utility-card"><p class="eyebrow">03 · ПЕРВЫЙ ЭТАП</p><h2>До промежуточной сдачи</h2><ul class="clean-list"><li>Назначьте дату первого результата.</li><li>Покажите часть работы для проверки.</li><li>Сообщите о рисках до дедлайна.</li></ul></section>
+      <section class="workspace-panel utility-card"><p class="eyebrow">04 · ИСПРАВЛЕНИЯ</p><h2>До финального срока</h2><ul class="clean-list"><li>Передайте правки до согласованной даты.</li><li>Уточните, какие изменения обязательны.</li><li>Поздние правки согласуйте отдельно.</li></ul></section>
+      <section class="workspace-panel utility-card"><p class="eyebrow">05 · СДАЧА</p><h2>До даты завершения</h2><ul class="clean-list"><li>Передайте готовые файлы и описание.</li><li>Проверьте ссылки и формат.</li><li>Не оставляйте сдачу на последний час.</li></ul></section>
+      <section class="workspace-panel utility-card"><p class="eyebrow">06 · ПРОВЕРКА</p><h2>До подтверждения работодателя</h2><ul class="clean-list"><li>Работодатель проверяет результат.</li><li>Сообщает о принятии или правках.</li><li>Срок проверки фиксируется заранее.</li></ul></section>
+      <section class="workspace-panel utility-card"><p class="eyebrow">07 · ОПЛАТА</p><h2>До договорённой даты</h2><ul class="clean-list"><li>Способ оплаты согласуйте до начала.</li><li>Фиксируйте дату перевода.</li><li>При задержке сообщайте в чате.</li></ul></section>
+      <section class="workspace-panel utility-card"><p class="eyebrow">08 · ЗАВЕРШЕНИЕ</p><h2>До закрытия вакансии</h2><ul class="clean-list"><li>После сдачи подтвердите результат.</li><li>Работодатель завершает работу.</li><li>После этого вакансия исчезает из ленты.</li></ul></section>
+    </div>
+  </section>
+
+  <section id="faq" class="view" hidden>
+    <div class="view-head"><p class="eyebrow">ВОПРОСЫ И ОТВЕТЫ</p><h1>FAQ</h1><p class="mut">Короткие ответы на частые вопросы студентов и работодателей.</p></div>
+    <div class="faq-groups">
+      <section class="faq-topic">
+        <div class="faq-topic-head"><p class="eyebrow">ДЛЯ СТУДЕНТОВ</p><h2>Поиск, отклики и портфолио</h2><p>Ответы о том, как находить работу и представлять свои навыки.</p></div>
+        <div class="faq-topic-grid">
+          <details><summary>С какого возраста можно работать?</summary><p>Регистрация доступна с 17 лет. Нужны достоверные данные и фото ID-карты.</p></details>
+          <details><summary>Как откликнуться на вакансию?</summary><p>Откройте вакансию, проверьте условия и нажмите «Откликнуться» в аккаунте студента.</p></details>
+          <details><summary>Почему нельзя откликнуться работодателю?</summary><p>Откликаться могут только студенты. Работодатель публикует вакансии и общается со студентами.</p></details>
+          <details><summary>Что делать после выполнения работы?</summary><p>Передайте результат, получите подтверждение и дождитесь завершения вакансии работодателем.</p></details>
+          <details><summary>Кто может оставлять отзывы?</summary><p>Только работодатели, у которых студент откликнулся на одну из их вакансий.</p></details>
+          <details><summary>Можно ли редактировать портфолио?</summary><p>Нет. Портфолио управляет администратор, а студент может только просматривать проекты.</p></details>
+          <details><summary>Как связаться с работодателем?</summary><p>В личном кабинете откройте «Чаты» и выберите доступного работодателя.</p></details>
+        </div>
+      </section>
+      <section class="faq-topic">
+        <div class="faq-topic-head"><p class="eyebrow">ДЛЯ РАБОТОДАТЕЛЕЙ</p><h2>Вакансии, отклики и завершение</h2><p>Ответы о публикации задач и работе со студентами.</p></div>
+        <div class="faq-topic-grid">
+          <details><summary>Кто может публиковать вакансии?</summary><p>Только аккаунт работодателя. После входа доступна кнопка «Добавить вакансию».</p></details>
+          <details><summary>Почему вакансия не появляется сразу?</summary><p>Новая вакансия проходит модерацию. Обычно решение занимает от 1 до 3 дней.</p></details>
+          <details><summary>Можно ли изменить опубликованную вакансию?</summary><p>Редактирование не предусмотрено. Удалите старую вакансию и создайте новую.</p></details>
+          <details><summary>Что делать при отклонении?</summary><p>Проверьте описание, оплату и условия, затем отправьте исправленную вакансию заново.</p></details>
+          <details><summary>Как узнать, кто откликнулся?</summary><p>Список откликнувшихся студентов доступен в личном кабинете работодателя.</p></details>
+          <details><summary>Как завершить вакансию?</summary><p>Нажмите «Завершить работу» в своём кабинете. Вакансия исчезнет из общей ленты.</p></details>
+          <details><summary>Как добавить проект в портфолио?</summary><p>Это делает администратор: выбирает студента, контейнер, проект, описание и навыки.</p></details>
+        </div>
+      </section>
+      <section class="faq-topic">
+        <div class="faq-topic-head"><p class="eyebrow">АККАУНТ И БЕЗОПАСНОСТЬ</p><h2>Вход, чаты и поддержка</h2><p>Ответы о доступе, защите данных и обращениях в поддержку.</p></div>
+        <div class="faq-topic-grid">
+          <details><summary>Как работают чаты?</summary><p>Студенты общаются только с работодателями, а работодатели — только со студентами.</p></details>
+          <details><summary>Как изменить тему сайта?</summary><p>Нажмите кнопку с луной или солнцем в верхней панели. Тема сохраняется.</p></details>
+          <details><summary>Что делать при проблеме с входом?</summary><p>Проверьте email и пароль. Если аккаунт заблокирован, обратитесь в техподдержку.</p></details>
+          <details><summary>Как отправить запрос в техподдержку?</summary><p>Укажите email, тему и сообщение в разделе «Техподдержка». Запрос сохранится в админской почте.</p></details>
+          <details><summary>Безопасно ли передавать документы?</summary><p>Передавайте только необходимые данные и не сообщайте пароли или коды подтверждения.</p></details>
+          <details><summary>Почему аккаунт может быть заблокирован?</summary><p>За нарушения правил, ложные данные или подозрительные действия. Решение можно оспорить через поддержку.</p></details>
+        </div>
+      </section>
+    </div>
+  </section>
+
+  <section id="support" class="view" hidden>
+    <div class="view-head"><p class="eyebrow">ПОМОЩЬ И ОБРАЩЕНИЯ</p><h1>Техподдержка</h1><p class="mut">Опишите проблему, и запрос сохранится в локальной истории поддержки.</p></div>
+    <div class="support-grid">
+      <section class="workspace-panel support-card"><p class="eyebrow">БЫСТРАЯ ПОМОЩЬ</p><h2>Не можете войти?</h2><p>Проверьте email и пароль. Если аккаунт ещё не создан, используйте регистрацию нужной роли.</p></section>
+      <section class="workspace-panel support-card"><p class="eyebrow">ОБРАЩЕНИЕ</p><h2>Сообщить о проблеме</h2><form data-form="support" class="support-form">
+        <label>Email<input name="email" type="email" required></label>
+        <label>Тема<select name="topic"><option>Вход и регистрация</option><option>Вакансии и отклики</option><option>Чаты и сообщения</option><option>Портфолио</option><option>Другое</option></select></label>
+        <label>Сообщение<textarea name="message" rows="4" required maxlength="500"></textarea></label>
+        <button class="btn solid">Отправить запрос</button>
+      </form></section>
+    </div>
+  </section>
+
+  <section id="profile" class="view" hidden></section>
+</main>
+
+<footer><img class="logo-dark" src="logo.png" alt=""><img class="logo-light" src="logo-light.png" alt="">Kairos · Catch the moment</footer>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status"></div>
+<script src="script.js"></script>
+<script src="three.min.js"></script>
+<script src="logo-points.js"></script>
+<script src="bg3d.js"></script>
+<script src="watch-data.js"></script>
+<script src="watch3d.js"></script>
+<script src="bg.js"></script>
+</body>
+</html>
