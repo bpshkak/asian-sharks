@@ -1,0 +1,526 @@
+/* Kairos — интерактивный 3D-фон на Three.js (WebGL).
+   Идея: частицы собираются в фирменный знак (круг + буква K + песочные часы),
+   держат форму, рассеиваются и возвращаются. В часах непрерывно течёт песок.
+   Геометрия знака берётся из logo-points.js (маска logo.png) — пропорции не меняются.
+   Если WebGL/Three недоступны — остаётся прежний 2D-фон (bg.js) и картинка часов. */
+(function () {
+  'use strict';
+  const root = document.documentElement;
+  if (!window.THREE || !window.KAIROS_LOGO) return;
+  const canvas = document.getElementById('gl');
+  if (!canvas) return;
+
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  const coarse = matchMedia('(pointer: coarse)').matches || innerWidth < 760;
+
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: true, powerPreference: 'high-performance' });
+  } catch (e) { return; }
+  if (!renderer.getContext()) return;
+  renderer.setClearColor(0x000000, 0);
+
+  const FOV = 35, CAM_Z = 6;
+  const TAN = Math.tan(FOV * Math.PI / 360);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 60);
+  camera.position.set(0, 0, CAM_Z);
+
+  let W = 1, H = 1, DPR = 1, quality = 1;
+  const maxDPR = coarse ? 1.5 : 2;
+
+  /* ---------- Данные логотипа ---------- */
+  const L = window.KAIROS_LOGO;
+  const SC = 2 / L.h;                       // 1 px логотипа -> локальные единицы (высота знака = 2)
+  const CX = L.w / 2, CY = L.h / 2;
+  const lx = x => (x - CX) * SC, ly = y => -(y - CY) * SC;
+  const rnd = Math.random;
+
+  const bin = atob(L.data);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const dv = new DataView(bytes.buffer);
+
+  const strokeTotal = L.n;
+  const strokeN = Math.round(strokeTotal * (coarse ? 0.6 : 1));
+  const sandTotal = coarse ? 1500 : 3000;
+
+  function scatterPos(out, i) {
+    const th = rnd() * Math.PI * 2, r = 1.3 + Math.pow(rnd(), 1.4) * 2.6;
+    out[i * 3] = Math.cos(th) * r * 1.5;
+    out[i * 3 + 1] = Math.sin(th) * r * 0.95;
+    out[i * 3 + 2] = (rnd() - 0.5) * 3.6;
+  }
+
+  /* ---------- Материал частиц знака ---------- */
+  const VERT = `
+    attribute vec3 aTarget; attribute vec3 aScatter; attribute vec4 aRand; attribute vec4 aInfo;
+    attribute vec3 aSandA; attribute vec3 aSandB;
+    uniform float uTime, uForm, uPx, uLight, uSweep, uMouseStr, uAlpha, uScroll;
+    uniform vec3 uMouse, uN0, uN1;
+    varying vec4 vCol;
+    void main(){
+      float kind = aInfo.x;
+      vec3 tgt = aTarget;
+      float am = 1.0, gl = 1.0, szm = 1.0;
+      if (kind > 2.5) {                       // песок: верх -> горлышко -> низ
+        float ph = fract(uTime * 0.17 * (0.75 + aRand.y * 0.5) + aRand.x);
+        vec3 p;
+        if (ph < 0.46) {
+          float u = ph / 0.46;
+          p = mix(aSandA, uN0, u * u) + vec3(sin(u * 5.0 + aRand.z * 30.0) * 0.012, 0.0, 0.0) * (1.0 - u);
+        } else if (ph < 0.64) {
+          float u = (ph - 0.46) / 0.18;
+          p = mix(uN0, uN1, u * 0.45 + u * u * 0.55);
+          p.x += sin(u * 12.0 + aRand.z * 40.0) * 0.010 * (1.0 - u * 0.5);
+          gl = 1.9; szm = 1.25;
+        } else {
+          float u = clamp((ph - 0.64) / 0.30, 0.0, 1.0);
+          p = vec3(mix(uN1.x, aSandB.x, smoothstep(0.0, 1.0, u)), mix(uN1.y, aSandB.y, u * u), mix(uN1.z, aSandB.z, u));
+          gl = 1.0 + (1.0 - u) * 0.8;
+        }
+        tgt = p;
+        am = smoothstep(0.0, 0.05, ph) * (1.0 - smoothstep(0.90, 1.0, ph));
+      }
+      // сборка / рассеивание со сдвигом по частицам
+      float delay = 0.28 * aRand.w + 0.10 * length(aTarget.xy);
+      float pr = clamp((uForm - delay) / 0.58, 0.0, 1.0);
+      float e = pr * pr * (3.0 - 2.0 * pr);
+      vec3 drift = vec3(sin(uTime * 0.23 + aRand.x * 40.0), cos(uTime * 0.19 + aRand.y * 40.0), sin(uTime * 0.17 + aRand.z * 40.0)) * 0.18;
+      vec3 sc = aScatter + drift;
+      vec3 d = tgt - sc;
+      vec3 arc = vec3(-d.y, d.x, 0.0) * (aRand.z - 0.5) * 0.9;
+      vec3 pos = mix(sc, tgt, e) + arc * (e * (1.0 - e)) * 2.0;
+      pos += vec3(sin(uTime * 0.8 + aRand.x * 40.0), cos(uTime * 0.7 + aRand.y * 40.0), sin(uTime * 0.6 + aRand.z * 40.0)) * 0.0035 * e;
+      pos.y += uScroll * (0.008 + aRand.y * 0.008);
+      pos.x += sin(pos.y * 5.0 + uTime + aRand.x * 20.0) * uScroll * 0.002;
+      // отталкивание от курсора
+      vec2 dm = pos.xy - uMouse.xy; float md = length(dm);
+      float f = exp(-md * md / 0.05) * uMouseStr;
+      pos.xy += dm / (md + 0.001) * f * 0.17; pos.z += f * 0.22;
+
+      // цвет
+      vec3 c; float a = 0.9;
+      vec3 cD, cL;
+      if (kind < 0.5)      { cD = vec3(0.78, 0.07, 0.13); cL = vec3(0.16, 0.45, 0.66); a = 0.8; }
+      else if (kind < 1.5) { cD = vec3(1.0, 0.17, 0.25);  cL = vec3(0.20, 0.55, 0.78); }
+      else if (kind < 2.5) { cD = mix(vec3(1.0, 0.94, 0.91), vec3(1.0, 0.26, 0.31), step(0.72, aRand.y)); cL = mix(vec3(0.07, 0.12, 0.18), vec3(0.20, 0.55, 0.78), step(0.72, aRand.y)); }
+      else                 { cD = mix(vec3(1.0, 0.86, 0.78), vec3(1.0, 0.3, 0.3), aRand.z); cL = vec3(0.22, 0.58, 0.80); a = 1.0; }
+      if (kind < 1.5 && aRand.z > 0.94) { cD = vec3(1.0, 0.95, 0.93); }
+      c = mix(cD, cL, uLight);
+      // световая волна по знаку
+      float sw = exp(-pow((aTarget.x * 0.8 - aTarget.y * 0.6 - uSweep) * 4.5, 2.0)) * e;
+      c = mix(c, vec3(1.0, 0.9, 0.88), sw * 0.55 * (1.0 - uLight));
+      float tw = 0.78 + 0.22 * sin(uTime * (1.0 + aRand.y * 2.0) + aRand.x * 60.0);
+      float edgeBoost = 1.0 + aInfo.z * 0.25;
+      vCol = vec4(c * gl * edgeBoost, a * am * tw * (0.35 + 0.65 * e) * uAlpha);
+
+      vec4 mv = modelViewMatrix * vec4(pos, 1.0);
+      gl_PointSize = max(aInfo.y * szm * (1.0 + sw * 0.5) * uPx / (-mv.z), 1.3);
+      gl_Position = projectionMatrix * mv;
+    }`;
+  const FRAG = `
+    uniform float uLight;
+    varying vec4 vCol;
+    void main(){
+      float d = length(gl_PointCoord - 0.5) * 2.0;
+      if (d > 1.0) discard;
+      float core = smoothstep(1.0, 0.3, d);
+      float halo = exp(-d * d * 3.2) * 0.55 * (1.0 - uLight);
+      gl_FragColor = vec4(vCol.rgb, vCol.a * (core * 0.85 + halo));
+    }`;
+
+  const logoMat = new THREE.ShaderMaterial({
+    vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, depthTest: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uTime: { value: 0 }, uForm: { value: 0 }, uPx: { value: 1 }, uLight: { value: 0 }, uSweep: { value: -2 },
+      uMouse: { value: new THREE.Vector3(9, 9, 0) }, uMouseStr: { value: 0 }, uAlpha: { value: 1 }, uScroll: { value: 0 },
+      uN0: { value: new THREE.Vector3(lx(256), ly(172), 0) },
+      uN1: { value: new THREE.Vector3(lx(247), ly(258), 0) }
+    }
+  });
+
+  function buildAttr(n) {
+    return {
+      target: new Float32Array(n * 3), scatter: new Float32Array(n * 3), rand: new Float32Array(n * 4),
+      info: new Float32Array(n * 4), sa: new Float32Array(n * 3), sb: new Float32Array(n * 3)
+    };
+  }
+  function toGeometry(a, n) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    g.setAttribute('aTarget', new THREE.BufferAttribute(a.target, 3));
+    g.setAttribute('aScatter', new THREE.BufferAttribute(a.scatter, 3));
+    g.setAttribute('aRand', new THREE.BufferAttribute(a.rand, 4));
+    g.setAttribute('aInfo', new THREE.BufferAttribute(a.info, 4));
+    g.setAttribute('aSandA', new THREE.BufferAttribute(a.sa, 3));
+    g.setAttribute('aSandB', new THREE.BufferAttribute(a.sb, 3));
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 20);
+    return g;
+  }
+
+  // Штрихи знака
+  const sa = buildAttr(strokeTotal);
+  for (let i = 0; i < strokeTotal; i++) {
+    const x = dv.getUint16(i * 5, true) / 16, y = dv.getUint16(i * 5 + 2, true) / 16, b = dv.getUint8(i * 5 + 4);
+    const kind = b & 7, edge = (b >> 3) & 1;
+    const z = (kind === 0 ? -0.22 : kind === 1 ? 0.07 : 0.0) + (rnd() - 0.5) * 0.07;
+    sa.target.set([lx(x), ly(y), z], i * 3);
+    scatterPos(sa.scatter, i);
+    sa.rand.set([rnd(), rnd(), rnd(), rnd()], i * 4);
+    sa.info.set([kind, edge ? 0.0105 : 0.0135, edge, 0], i * 4);
+  }
+  const strokes = new THREE.Points(toGeometry(sa, strokeTotal), logoMat);
+  strokes.frustumCulled = false;
+  strokes.geometry.setDrawRange(0, strokeN);
+
+  // Песок
+  function inTri(ax, ay, bx, by, cx, cy) {
+    let u = rnd(), v = rnd(); if (u + v > 1) { u = 1 - u; v = 1 - v; }
+    return [ax + u * (bx - ax) + v * (cx - ax), ay + u * (by - ay) + v * (cy - ay)];
+  }
+  const sd = buildAttr(sandTotal);
+  for (let i = 0; i < sandTotal; i++) {
+    // старт: песчаный холм в верхней колбе (+ немного по всему объёму колбы)
+    const A = rnd() < 0.72 ? inTri(238, 114, 304, 137, 262, 166) : inTri(218, 64, 350, 92, 262, 168);
+    // посадка: холм внизу + дно колбы
+    const B = rnd() < 0.62 ? inTri(240, 262, 190, 292, 272, 311) : inTri(165, 355, 300, 362, 245, 300);
+    sd.sa.set([lx(A[0]), ly(A[1]), (rnd() - 0.5) * 0.06], i * 3);
+    sd.sb.set([lx(B[0]), ly(B[1]), (rnd() - 0.5) * 0.06], i * 3);
+    sd.target.set([lx(A[0]), ly(A[1]), 0], i * 3);
+    scatterPos(sd.scatter, i);
+    sd.rand.set([rnd(), rnd(), rnd(), rnd()], i * 4);
+    sd.info.set([3, 0.0125, 0, 0], i * 4);
+  }
+  const sand = new THREE.Points(toGeometry(sd, sandTotal), logoMat);
+  sand.frustumCulled = false;
+
+  /* ---------- Кольца-гало (ощущение «внутри символа») ---------- */
+  const HALO_N = coarse ? 420 : 900;
+  const haloGeo = new THREE.BufferGeometry();
+  haloGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(HALO_N * 3), 3));
+  const hr = new Float32Array(HALO_N * 4);
+  for (let i = 0; i < HALO_N; i++) { hr[i * 4] = rnd(); hr[i * 4 + 1] = rnd(); hr[i * 4 + 2] = Math.floor(rnd() * 3); hr[i * 4 + 3] = rnd(); }
+  haloGeo.setAttribute('aRand', new THREE.BufferAttribute(hr, 4));
+  haloGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 20);
+  const haloMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
+    uniforms: { uTime: { value: 0 }, uPx: { value: 1 }, uLight: { value: 0 }, uAlpha: { value: 1 }, uForm: { value: 0 } },
+    vertexShader: `
+      attribute vec4 aRand; uniform float uTime, uPx, uLight, uAlpha, uForm; varying vec4 vCol;
+      void main(){
+        float ring = aRand.z;
+        float R = 1.42 + ring * 0.62 + aRand.y * 0.10;
+        float dir = mod(ring, 2.0) < 0.5 ? 1.0 : -1.0;
+        float ang = aRand.x * 6.2831 + uTime * (0.06 + ring * 0.025) * dir;
+        vec3 p = vec3(cos(ang) * R, sin(ang) * R, (aRand.w - 0.5) * 0.25);
+        float tilt = 1.10 - ring * 0.32;                 // наклон колец -> объём
+        float ct = cos(tilt), st = sin(tilt);
+        p = vec3(p.x, p.y * ct - p.z * st, p.y * st + p.z * ct) + vec3(0.0, 0.0, -0.35 - ring * 0.2);
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        gl_PointSize = max((0.008 + aRand.w * 0.008) * uPx / (-mv.z), 1.1);
+        gl_Position = projectionMatrix * mv;
+        vec3 c = mix(vec3(0.85, 0.1, 0.18), vec3(1.0, 0.85, 0.82), step(0.9, aRand.y));
+        c = mix(c, vec3(0.16, 0.45, 0.66), uLight);
+        vCol = vec4(c, (0.22 + 0.25 * aRand.w) * uAlpha * (0.5 + 0.5 * uForm));
+      }`,
+    fragmentShader: FRAG.replace('uniform float uLight;', 'uniform float uLight;')
+  });
+  const halo = new THREE.Points(haloGeo, haloMat);
+  halo.frustumCulled = false;
+
+  /* ---------- Объёмные световые потоки ---------- */
+  const beamMat = (w, col, speed) => new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    uniforms: { uTime: { value: 0 }, uI: { value: 0 }, uW: { value: w }, uCol: { value: new THREE.Color(col) }, uSpeed: { value: speed } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `
+      varying vec2 vUv; uniform float uTime, uI, uW, uSpeed; uniform vec3 uCol;
+      void main(){
+        float x = abs(vUv.x - 0.5) * 2.0;
+        float core = exp(-x * x * uW);
+        float vf = smoothstep(0.0, 0.22, vUv.y) * smoothstep(1.0, 0.6, vUv.y);
+        float n = 0.5 + 0.5 * sin(vUv.y * 34.0 - uTime * uSpeed + vUv.x * 9.0);
+        float n2 = 0.5 + 0.5 * sin(vUv.y * 13.0 - uTime * uSpeed * 0.6 + 2.0);
+        float a = core * vf * (0.45 + 0.35 * n + 0.2 * n2) * uI;
+        gl_FragColor = vec4(uCol, a);
+      }`
+  });
+  const beams = new THREE.Group();
+  const NECK = new THREE.Vector3(lx(251), ly(215), 0.02);
+  beams.position.copy(NECK);
+  beams.rotation.z = -0.07;
+  const beamDefs = [
+    { w: 0.10, h: 1.05, z: 0.03, col: 0xfff0ec, k: 5.0, i: 0.55, sp: 3.2 },
+    { w: 0.26, h: 1.25, z: 0.00, col: 0xff3a48, k: 4.0, i: 0.40, sp: 2.0 },
+    { w: 0.60, h: 1.50, z: -0.04, col: 0xb0101e, k: 3.0, i: 0.30, sp: 1.2 }
+  ];
+  const beamMeshes = beamDefs.map(d => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(d.w, d.h), beamMat(d.k, d.col, d.sp));
+    m.position.z = d.z; m.userData.i = d.i; beams.add(m); return m;
+  });
+  // мягкое пятно в горлышке
+  const spot = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9), new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
+    uniforms: { uI: { value: 0 }, uTime: { value: 0 } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `varying vec2 vUv; uniform float uI, uTime;
+      void main(){ vec2 p = (vUv - 0.5) * 2.0; p.y *= 0.55; float d = dot(p, p);
+        float a = exp(-d * 5.5) * uI * (0.85 + 0.15 * sin(uTime * 2.3));
+        gl_FragColor = vec4(1.0, 0.28, 0.32, a); }`
+  }));
+  spot.position.set(0, 0, -0.02);
+  beams.add(spot);
+  // широкие лучи позади знака
+  const rays = new THREE.Group();
+  rays.position.copy(NECK); rays.position.z = -0.4;
+  for (let i = 0; i < 5; i++) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 4.2), beamMat(2.5, i % 2 ? 0xff2a3a : 0x9a0c1a, 0.8));
+    m.rotation.z = (i - 2) * 0.62 + 0.3; m.userData.i = 0.13; rays.add(m);
+  }
+
+  const logo = new THREE.Group();
+  logo.add(halo, rays, strokes, sand, beams);
+  scene.add(logo);
+
+  /* ---------- Фоновая пыль (глубина, многослойность) ---------- */
+  const DUST_N = coarse ? 420 : 1000;
+  const dg = new THREE.BufferGeometry();
+  dg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(DUST_N * 3), 3));
+  const dr = new Float32Array(DUST_N * 4), db = new Float32Array(DUST_N * 3);
+  for (let i = 0; i < DUST_N; i++) {
+    dr.set([rnd(), rnd(), rnd(), rnd()], i * 4);
+    db.set([rnd() * 2 - 1, rnd() * 2 - 1, -3.5 + rnd() * 5.2], i * 3);
+  }
+  dg.setAttribute('aRand', new THREE.BufferAttribute(dr, 4));
+  dg.setAttribute('aBase', new THREE.BufferAttribute(db, 3));
+  dg.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 50);
+  const dustMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
+    uniforms: { uTime: { value: 0 }, uPx: { value: 1 }, uHalf: { value: new THREE.Vector2(3, 2) }, uLight: { value: 0 }, uAlpha: { value: 1 } },
+    vertexShader: `
+      attribute vec4 aRand; attribute vec3 aBase; uniform float uTime, uPx, uLight, uAlpha; uniform vec2 uHalf; varying vec4 vCol;
+      void main(){
+        float y = fract(aBase.y * 0.5 + 0.5 - uTime * (0.006 + aRand.x * 0.016)) * 2.0 - 1.0;
+        vec3 p = vec3(aBase.x * uHalf.x * 1.25 + sin(uTime * 0.2 + aRand.y * 20.0) * 0.12, y * uHalf.y * 1.3, aBase.z);
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        gl_PointSize = max((0.010 + aRand.z * 0.016) * uPx / (-mv.z), 1.0);
+        gl_Position = projectionMatrix * mv;
+        vec3 c = mix(vec3(0.8, 0.1, 0.17), vec3(1.0, 0.9, 0.88), step(0.86, aRand.w));
+        c = mix(c, vec3(0.18, 0.50, 0.72), uLight);
+        float tw = 0.7 + 0.3 * sin(uTime * (0.6 + aRand.x) + aRand.y * 50.0);
+        vCol = vec4(c, (0.18 + 0.32 * aRand.z) * tw * uAlpha);
+      }`,
+    fragmentShader: FRAG
+  });
+  const dust = new THREE.Points(dg, dustMat);
+  dust.frustumCulled = false;
+  scene.add(dust);
+
+  /* ---------- Тема ---------- */
+  let light = false;
+  function readTheme() {
+    const bg = getComputedStyle(root).getPropertyValue('--bg').trim();
+    let lum = 0;
+    const m = /^#([0-9a-f]{6})$/i.exec(bg);
+    if (m) { const n = parseInt(m[1], 16); lum = (0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255; }
+    light = lum > 0.5;
+    const blend = light ? THREE.NormalBlending : THREE.AdditiveBlending;
+    [logoMat, haloMat, dustMat].forEach(mt => { mt.blending = blend; mt.needsUpdate = true; mt.uniforms.uLight.value = light ? 1 : 0; });
+    beamMeshes.forEach(m => m.visible = !light); spot.visible = !light; rays.visible = !light;
+    if (reduce.matches) renderOnce();
+  }
+  new MutationObserver(readTheme).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+
+  /* ---------- Размеры ---------- */
+  function resize() {
+    W = Math.max(1, innerWidth); H = Math.max(1, innerHeight);
+    DPR = Math.min(window.devicePixelRatio || 1, maxDPR) * (quality < 1 ? Math.max(0.75, quality) : 1);
+    renderer.setPixelRatio(DPR);
+    renderer.setSize(W, H, false);
+    camera.aspect = W / H; camera.updateProjectionMatrix();
+    const worldH = 2 * CAM_Z * TAN;
+    dustMat.uniforms.uHalf.value.set(worldH * camera.aspect / 2, worldH / 2);
+    if (reduce.matches) renderOnce();
+  }
+  addEventListener('resize', resize);
+
+  /* ---------- Состояние сцены ---------- */
+  const home = document.getElementById('home');
+  const anchor = document.querySelector('.glass-wrap');
+  const ui = document.querySelector('.float-ui');
+  const cards = ui ? [...ui.querySelectorAll('.fcard')] : [];
+
+  const st = { x: 0, y: 0, h: 400, a: 1, v: 0, mode: 'home', tr: 0, init: false };
+  const ptr = { x: 0, y: 0, tx: 0, ty: 0, wx: -999, wy: -999, str: 0, last: -99 };
+  let time = 0;
+
+  addEventListener('pointermove', e => {
+    ptr.tx = (e.clientX / W) * 2 - 1; ptr.ty = (e.clientY / H) * 2 - 1;
+    ptr.wx = e.clientX; ptr.wy = e.clientY; ptr.last = time;
+  }, { passive: true });
+  document.addEventListener('pointerleave', () => { ptr.wx = ptr.wy = -999; });
+
+  // Цикл: сборка -> удержание -> рассеивание -> пауза
+  const CY_ = { asm: 3.6, hold: 8.5, dis: 3.2, gap: 1.4 };
+  const CYCLE = CY_.asm + CY_.hold + CY_.dis + CY_.gap;
+  const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  function formAt(t) {
+    t = t % CYCLE;
+    if (t < CY_.asm) return ease(t / CY_.asm);
+    t -= CY_.asm; if (t < CY_.hold) return 1;
+    t -= CY_.hold; if (t < CY_.dis) return 1 - ease(t / CY_.dis);
+    return 0;
+  }
+  function sweepAt(t) {
+    t = t % CYCLE; const s = CY_.asm + 0.6;
+    return t > s && t < s + 5 ? -1.6 + 3.2 * ((t - s) / 5) : -3;
+  }
+
+  const tmpV = new THREE.Vector3();
+  function frame(dt) {
+    const still = reduce.matches;
+    const onHome = !home || !home.hidden;
+    const mode = onHome ? 'home' : 'page';
+    // анимация живёт только на главном экране: уходим с героя или с главной — слой плавно гаснет
+    const tv = onHome ? Math.max(0, Math.min(1, 1 - scrollY / (H * 0.8))) : 0;
+    st.v += (tv - st.v) * (still ? 1 : 1 - Math.exp(-dt * (onHome ? 30 : 6)));
+    canvas.style.opacity = st.v.toFixed(3);
+    if (mode !== st.mode) { st.mode = mode; st.tr = 1.2; }
+
+    // цель: якорь героя на главной, иначе тихий фон по центру
+    let tx, ty, th, ta;
+    const r = onHome && anchor ? anchor.getBoundingClientRect() : null;
+    if (r && r.width > 0) {
+      tx = r.left + r.width / 2; ty = r.top + r.height / 2;
+      th = Math.min(r.width, r.height) * (W < 820 ? 1.12 : 1.22); ta = 1;
+    } else {
+      tx = W / 2; ty = H * 0.5; th = Math.min(W * 1.1, H * 0.95); ta = 0.2;
+    }
+    if (!st.init) { st.x = tx; st.y = ty; st.h = th; st.a = 0; st.init = true; }
+    const k = still ? 1 : 1 - Math.exp(-dt * (st.tr > 0 ? 3.2 : 40));
+    st.tr = Math.max(0, st.tr - dt);
+    st.x += (tx - st.x) * k; st.y += (ty - st.y) * k; st.h += (th - st.h) * k;
+    st.a += (ta - st.a) * (still ? 1 : 1 - Math.exp(-dt * 2.2));
+
+    // указатель + мягкий автопараллакс (для тач-устройств и когда мышь не двигается)
+    const idle = time - ptr.last > 2.5;
+    const ax = idle ? Math.sin(time * 0.21) * 0.45 : ptr.tx, ay = idle ? Math.cos(time * 0.17) * 0.3 : ptr.ty;
+    const pk = 1 - Math.exp(-dt * 3);
+    ptr.x += (ax - ptr.x) * pk; ptr.y += (ay - ptr.y) * pk;
+    if (still) { ptr.x = ptr.y = 0; }
+
+    const worldH = 2 * CAM_Z * TAN, wpp = worldH / H;
+    logo.position.set((st.x - W / 2) * wpp, -(st.y - H / 2) * wpp, 0);
+    const s = st.h * wpp / 2;
+    logo.scale.setScalar(s);
+    logo.rotation.y = ptr.x * 0.30 + (still ? 0 : Math.sin(time * 0.3) * 0.04);
+    logo.rotation.x = -ptr.y * 0.18 + (still ? 0 : Math.cos(time * 0.25) * 0.03);
+    camera.position.set(ptr.x * 0.40, -ptr.y * 0.24, CAM_Z);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld(); logo.updateMatrixWorld(true);
+
+    const px = H * DPR / (2 * TAN);
+    logoMat.uniforms.uPx.value = px * s;
+    haloMat.uniforms.uPx.value = px * s;
+    dustMat.uniforms.uPx.value = px;
+
+    const form = still ? 1 : formAt(time);
+    // насыщенность: на других страницах знак тише
+    const alpha = st.a;
+    logoMat.uniforms.uTime.value = still ? 4.2 : time;
+    logoMat.uniforms.uForm.value = form;
+    logoMat.uniforms.uSweep.value = still ? -3 : sweepAt(time);
+    logoMat.uniforms.uAlpha.value = alpha;
+    haloMat.uniforms.uTime.value = still ? 2 : time; haloMat.uniforms.uAlpha.value = alpha; haloMat.uniforms.uForm.value = form;
+    dustMat.uniforms.uTime.value = still ? 5 : time; dustMat.uniforms.uAlpha.value = 0.55 + 0.45 * alpha;
+
+    // курсор -> локальные координаты знака
+    if (!coarse && ptr.wx > -900 && !still) {
+      tmpV.set((ptr.wx - W / 2) * wpp, -(ptr.wy - H / 2) * wpp, 0);
+      logo.worldToLocal(tmpV);
+      logoMat.uniforms.uMouse.value.copy(tmpV);
+      ptr.str += (1 - ptr.str) * (1 - Math.exp(-dt * 6));
+    } else ptr.str += (0 - ptr.str) * (1 - Math.exp(-dt * 4));
+    logoMat.uniforms.uMouseStr.value = ptr.str;
+
+    // световые потоки: сильнее, когда знак собран
+    const bi = (0.18 + 0.82 * form) * alpha;
+    const tt = still ? 2 : time;
+    beamMeshes.forEach(m => { m.material.uniforms.uI.value = m.userData.i * bi; m.material.uniforms.uTime.value = tt; });
+    spot.material.uniforms.uI.value = (0.35 + 0.65 * form) * 0.9 * alpha; spot.material.uniforms.uTime.value = tt;
+    rays.children.forEach((m, i) => {
+      m.material.uniforms.uI.value = m.userData.i * (0.3 + 0.7 * form) * alpha; m.material.uniforms.uTime.value = tt;
+      if (!still) m.rotation.z = (i - 2) * 0.62 + 0.3 + Math.sin(time * 0.12 + i) * 0.12;
+    });
+
+    // плавающие карточки (HTML) — параллакс разной глубины
+    if (ui) {
+      const sy = scrollY, fade = onHome ? Math.max(0, 1 - sy / (H * 0.85)) : 0;
+      ui.style.opacity = fade.toFixed(3);
+      if (fade > 0.01 && !still) {
+        for (const c of cards) {
+          const d = parseFloat(c.dataset.depth) || 1;
+          c.style.setProperty('--tx', (-ptr.x * 26 * d).toFixed(1) + 'px');
+          c.style.setProperty('--ty', (-ptr.y * 16 * d - sy * 0.18 * d).toFixed(1) + 'px');
+          c.style.setProperty('--ry', (ptr.x * 7 * d).toFixed(2) + 'deg');
+          c.style.setProperty('--rx', (-ptr.y * 5 * d).toFixed(2) + 'deg');
+        }
+      }
+    }
+  }
+
+  function render() { if (st.v > 0.004) renderer.render(scene, camera); }
+  let onceQueued = false;
+  function renderOnce() {
+    if (onceQueued) return; onceQueued = true;
+    requestAnimationFrame(() => { onceQueued = false; frame(0.016); render(); });
+  }
+
+  /* ---------- Цикл + адаптивное качество ---------- */
+  let last = performance.now(), running = false, acc = 0, nFrames = 0, adj = 0, scrollImpulse = 0;
+  const scrollPositions = new WeakMap();
+  scrollPositions.set(document, scrollY);
+  function loop(now) {
+    if (!running) return;
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    time += dt;
+    scrollImpulse *= Math.exp(-dt * 7);
+    logoMat.uniforms.uScroll.value = scrollImpulse;
+    frame(dt); render();
+    if (++nFrames > 90) {                       // грубая оценка FPS: при просадке снижаем нагрузку
+      const avg = acc / nFrames;
+      if (avg > 0.027 && adj < 3) {
+        adj++; quality = Math.max(0.5, quality - 0.2);
+        strokes.geometry.setDrawRange(0, Math.round(strokeN * quality));
+        sand.geometry.setDrawRange(0, Math.round(sandTotal * quality));
+        resize();
+      }
+      acc = 0; nFrames = 0;
+    }
+    acc += dt;
+    requestAnimationFrame(loop);
+  }
+  function start() { if (running || reduce.matches) return; running = true; last = performance.now(); requestAnimationFrame(loop); }
+  function stop() { running = false; }
+  document.addEventListener('visibilitychange', () => { document.hidden ? stop() : start(); });
+  reduce.addEventListener && reduce.addEventListener('change', () => { if (reduce.matches) { stop(); renderOnce(); } else start(); });
+  addEventListener('scroll', () => { if (reduce.matches) renderOnce(); }, { passive: true });
+  document.addEventListener('scroll', e => {
+    const target = e.target;
+    const current = target === document ? scrollY : target.scrollTop;
+    const previous = scrollPositions.has(target) ? scrollPositions.get(target) : 0;
+    scrollPositions.set(target, current);
+    scrollImpulse = Math.max(-26, Math.min(26, scrollImpulse + (current - previous) * 0.16));
+  }, { capture: true, passive: true });
+
+  canvas.addEventListener('webglcontextlost', e => {
+    e.preventDefault(); stop(); root.classList.remove('gl-on'); dispatchEvent(new Event('kairos-gl-off'));
+  });
+
+  readTheme(); resize();
+  root.classList.add('gl-on');
+  if (reduce.matches) { frame(0.016); render(); } else start();
+  window.__kairosGL = { logo, logoMat, setTime: v => { time = v; }, frame, render };
+})();
