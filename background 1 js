@@ -1,0 +1,118 @@
+/* Анимированный фон Kairos: песчинки медленно падают, как в песочных часах,
+   и разлетаются от курсора. Плюс световое пятно на карточках под мышью. */
+(function () {
+  const cv = document.getElementById('sand');
+  const ctx = cv.getContext('2d');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let W, H, dpr, grains = [], color = '#e8404f', frame = 0, scrollImpulse = 0;
+  const scrollPositions = new WeakMap();
+  const scrollTimers = new WeakMap();
+  scrollPositions.set(document, scrollY);
+  const mouse = { x: -999, y: -999 };
+
+  function readColor() {
+    color = getComputedStyle(document.documentElement).getPropertyValue('--sand').trim() || color;
+  }
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = cv.width = innerWidth * dpr;
+    H = cv.height = innerHeight * dpr;
+    const n = Math.round(Math.min(220, (innerWidth * innerHeight) / 7000));
+    grains = Array.from({ length: n }, () => newGrain(true));
+  }
+
+  function newGrain(anywhere) {
+    return {
+      x: Math.random() * W,
+      y: anywhere ? Math.random() * H : -10,
+      r: (Math.random() * 1.6 + 0.4) * dpr,
+      vy: (Math.random() * 0.5 + 0.15) * dpr,
+      vx: 0,
+      ph: Math.random() * Math.PI * 2,
+      a: Math.random() * 0.5 + 0.2
+    };
+  }
+
+  const glOn = () => document.documentElement.classList.contains('gl-on');
+  function draw() {
+    if (frame++ % 60 === 0) readColor();
+    ctx.clearRect(0, 0, W, H);
+    scrollImpulse *= 0.91;
+
+    // Медленно вращающиеся дуги — как круг на логотипе (только без 3D-фона)
+    const t = performance.now() / 1000;
+    ctx.save();
+    if (!glOn()) {
+    ctx.translate(W * 0.82, H * 0.3);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1 * dpr;
+    for (let i = 0; i < 3; i++) {
+      ctx.globalAlpha = 0.08 + i * 0.03;
+      ctx.beginPath();
+      const R = (260 + i * 90) * dpr;
+      const s = t * (0.08 + i * 0.04) * (i % 2 ? -1 : 1);
+      ctx.arc(0, 0, R, s, s + Math.PI * (0.6 + i * 0.3));
+      ctx.stroke();
+    }
+    }
+    ctx.restore();
+
+    // Песчинки
+    ctx.fillStyle = color;
+    const mx = mouse.x * dpr, my = mouse.y * dpr, rad = 120 * dpr;
+    for (const g of grains) {
+      g.ph += 0.01;
+      const dx = g.x - mx, dy = g.y - my, d = Math.hypot(dx, dy);
+      if (d < rad) {                       // отталкивание от курсора
+        const f = (1 - d / rad) * 2.4;
+        g.vx += (dx / d) * f;
+        g.y += (dy / d) * f;
+      }
+      g.vx *= 0.92;
+      g.x += g.vx + Math.sin(g.ph) * 0.25 * dpr;
+      g.y += g.vy - scrollImpulse * (0.045 + g.r * 0.015);
+      g.x += scrollImpulse * Math.sin(g.ph) * 0.012;
+      if (g.y > H + 10 || g.x < -20 || g.x > W + 20) Object.assign(g, newGrain(false));
+      ctx.globalAlpha = g.a;
+      ctx.beginPath();
+      ctx.arc(g.x, g.y, g.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    if (!reduce && !document.hidden) requestAnimationFrame(draw);
+  }
+
+  addEventListener('resize', resize);
+  document.addEventListener('scroll', e => {
+    const target = e.target;
+    const scrollTarget = target === document ? document.documentElement : target;
+    const current = target === document ? scrollY : target.scrollTop;
+    const previous = scrollPositions.has(target) ? scrollPositions.get(target) : 0;
+    scrollPositions.set(target, current);
+    scrollImpulse = Math.max(-38, Math.min(38, scrollImpulse + (current - previous) * 0.46));
+    if (scrollTarget instanceof HTMLElement) {
+      scrollTarget.classList.add('is-scrolling');
+      clearTimeout(scrollTimers.get(scrollTarget));
+      scrollTimers.set(scrollTarget, setTimeout(() => scrollTarget.classList.remove('is-scrolling'), 650));
+    }
+  }, { capture: true, passive: true });
+  addEventListener('pointermove', e => {
+    mouse.x = e.clientX; mouse.y = e.clientY;
+    const card = e.target.closest && e.target.closest('.job,.card,.workspace-panel,.category-card,.profile-tool,.application-item,.employer-job,.moderation-item,.faq-topic-grid details,.quick-guide li');
+    if (card) {
+      const r = card.getBoundingClientRect();
+      card.style.setProperty('--mx', (e.clientX - r.left) + 'px');
+      card.style.setProperty('--my', (e.clientY - r.top) + 'px');
+    }
+  });
+  addEventListener('pointerleave', () => { mouse.x = mouse.y = -999; });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !reduce) requestAnimationFrame(draw); });
+  // при смене темы сразу перечитать цвет
+  new MutationObserver(readColor).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+  addEventListener('kairos-gl-off', () => { if (!reduce) requestAnimationFrame(draw); });
+  readColor();
+  resize();
+  draw();
+})();
